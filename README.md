@@ -1,4 +1,4 @@
-# 🎄 Navireads v4
+# 🎄 Navireads
 
 PWA personal para el reto navideño de lectura (meta 13, éxito a partir de 7).
 
