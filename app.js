@@ -5,7 +5,7 @@ const STORAGE_KEY = "navireads-progress-v3";
 const META_KEY = "navireads-metadata-v4";
 
 const BOOKS = BOOKS_DATA.map(b => ({
-  id: b.id, title: b.t, query: b.q || b.t, alt: b.alt || [], author: b.a, pages: b.pg, hours: b.h, lang: b.l,
+  id: b.id, title: b.t, query: b.q || b.t, alt: b.alt || [], local: b.cv || "", author: b.a, pages: b.pg, hours: b.h, lang: b.l,
   genre: (b.tags && b.tags[0]) || "libro", tags: b.tags || [], synopsis: b.syn, why: b.why,
   est: b.r, unverified: !!b.unv, long: !!b.long,
   status: "to-read", rating: 0, notes: ""
@@ -130,13 +130,13 @@ async function searchGoogleBooks(book, title, spanish) {
 const RETRY_MS = 6 * 3600e3; // si no hay portada, se reintenta a las 6 h
 async function getBookMetadata(book, force) {
   const c = state.metadata[book.id];
-  if (!force && c && (c.cover || c.custom || (c.checkedAt && Date.now() - c.checkedAt < RETRY_MS))) return c;
+  if (!force && c && (c.cover || c.custom || (book.local && c.checkedAt) || (c.checkedAt && Date.now() - c.checkedAt < RETRY_MS))) return c;
   if (!navigator.onLine) return c || null;
   const titles = [...new Set([book.query, book.title, ...book.alt])];
   const spanish = isSpanish(book);
   let cover = "", g = null;
-  // 1) Open Library: buenas portadas y sin límite de consultas
-  for (const t of titles) {
+  // 1) Open Library: buenas portadas y sin límite de consultas (si no hay portada propia del repo)
+  if (!book.local) for (const t of titles) {
     try { const ol = await searchOpenLibrary(book, t); if (ol) { cover = ol.cover; break; } } catch (e) {}
   }
   // 2) Google Books: valoración, sinopsis editorial y portada de respaldo
@@ -167,7 +167,7 @@ function hue(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) %
 function coverHTML(book) {
   const h = hue(book.title);
   const m = state.metadata[book.id] || {};
-  const cover = m.custom || m.cover;
+  const cover = m.custom || book.local || m.cover;
   return `<div class="cover" style="--c1:hsl(${h} 38% 34%);--c2:hsl(${(h + 35) % 360} 45% 22%)">
     <div class="cover-fallback"><b>${escapeHTML(book.title)}</b><small>${escapeHTML(book.author)}</small></div>
     ${cover ? `<img src="${escapeHTML(cover)}" alt="" loading="lazy" onerror="coverFailed('${book.id}', this)">` : ""}
@@ -351,7 +351,7 @@ function openBook(id) {
   state.openId = id;
   renderBookSheet(book);
   const m = state.metadata[id];
-  if (!m || (!m.cover && !m.custom)) {
+  if (!m || (!m.cover && !m.custom && !(book.local && m.checkedAt))) {
     getBookMetadata(book).then(() => {
       if (state.openId === id && sheet.open && document.activeElement?.id !== "bookNotes") renderBookSheet(book);
       renderAll();
@@ -645,7 +645,7 @@ $("importFile").addEventListener("change", e => {
 // ---------- arranque ----------
 async function loadMetadataGradually() {
   const todo = [...state.books].sort((a, b) => rank(a) - rank(b))
-    .filter(b => { const m = state.metadata[b.id]; return !m || (!m.cover && !m.custom && !(m.checkedAt && Date.now() - m.checkedAt < RETRY_MS)); });
+    .filter(b => { const m = state.metadata[b.id]; return !m || (!m.cover && !m.custom && !(b.local && m.checkedAt) && !(m.checkedAt && Date.now() - m.checkedAt < RETRY_MS)); });
   if (loadMetadataGradually.running) return;
   loadMetadataGradually.running = true;
   for (const b of todo) {
