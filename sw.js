@@ -1,6 +1,6 @@
 // Navireads: red primero para la app (así ves las actualizaciones al momento),
 // caché primero para portadas y fuentes (funcionan sin conexión).
-const CACHE_NAME = "navireads-v4";
+const CACHE_NAME = "navireads-v5";
 const APP_FILES = ["./", "./index.html", "./styles.css", "./app.js", "./books.js", "./manifest.webmanifest",
   "./logo.png", "./favicon.png", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png", "./apple-touch-icon.png"];
 const EXTERNAL = ["fonts.googleapis.com", "fonts.gstatic.com", "books.google.com", "covers.openlibrary.org"];

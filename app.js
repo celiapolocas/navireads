@@ -2,10 +2,10 @@
 const GOAL = 13, MILESTONES = [7, 9, 13];
 const END = new Date(2026, 11, 31, 23, 59, 59);
 const STORAGE_KEY = "navireads-progress-v3";
-const META_KEY = "navireads-metadata-v3";
+const META_KEY = "navireads-metadata-v4";
 
 const BOOKS = BOOKS_DATA.map(b => ({
-  id: b.id, title: b.t, query: b.q || b.t, author: b.a, pages: b.pg, hours: b.h, lang: b.l,
+  id: b.id, title: b.t, query: b.q || b.t, alt: b.alt || [], author: b.a, pages: b.pg, hours: b.h, lang: b.l,
   genre: (b.tags && b.tags[0]) || "libro", tags: b.tags || [], synopsis: b.syn, why: b.why,
   est: b.r, unverified: !!b.unv, long: !!b.long,
   status: "to-read", rating: 0, notes: ""
@@ -63,157 +63,114 @@ function daysLeft() {
 }
 
 function normalise(text) {
-  return String(text || "")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^\w\s]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  return String(text || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\w\s]/g, " ").replace(/\s+/g, " ").trim();
 }
+const mainTitle = t => normalise(String(t || "").split(/[:(]/)[0]);
+const authorsOf = book => String(book.author).split(/ y | & |,/).map(normalise).filter(Boolean);
+const lastName = book => String(book.author).split(/ y | & |,/)[0].trim().split(" ").pop();
 
+// Puntúa si el resultado es el libro: título (o título alternativo) + autora
 function scoreMatch(book, title, authors = []) {
-  const expectedTitle = normalise(book.query);
-  const foundTitle = normalise(title);
-  const expectedAuthors = String(book.author).split(/ y | & |,/).map(normalise).filter(Boolean);
+  const found = mainTitle(title), foundFull = normalise(title);
+  const wanted = [book.query, book.title, ...book.alt].map(mainTitle).filter(Boolean);
   const foundAuthors = normalise(authors.join(" "));
-
   let score = 0;
-  if (foundTitle === expectedTitle) score += 5;
-  else if (foundTitle.includes(expectedTitle) || expectedTitle.includes(foundTitle)) score += 3;
-
-  if (expectedAuthors.some(a => foundAuthors.includes(a))) score += 4;
-  else if (expectedAuthors.some(a => a.split(" ").some(word => word.length > 3 && foundAuthors.includes(word)))) score += 2;
-
+  if (wanted.some(w => w === found || w === foundFull)) score += 5;
+  else if (wanted.some(w => w.length > 3 && (found.includes(w) || w.includes(found)))) score += 3;
+  const exp = authorsOf(book);
+  if (exp.some(a => foundAuthors.includes(a))) score += 4;
+  else if (exp.some(a => a.split(" ").some(w => w.length > 3 && foundAuthors.includes(w)))) score += 3;
   return score;
 }
 
-async function fetchJSON(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error("No se pudo consultar la biblioteca");
-  return response.json();
+// Peticiones de una en una, con pausa, y reintento si el servidor pide calma (429)
+let lastCall = 0;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function fetchJSON(url, tries = 2) {
+  const wait = 350 - (Date.now() - lastCall);
+  if (wait > 0) await sleep(wait);
+  lastCall = Date.now();
+  const res = await fetch(url);
+  if (res.status === 429 && tries > 1) { await sleep(2500); return fetchJSON(url, tries - 1); }
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  return res.json();
 }
-
 function cleanImageURL(url) {
   if (!url) return "";
   return url.replace(/^http:/, "https:").replace(/&amp;/g, "&").replace("&edge=curl", "");
 }
 
-async function searchGoogleBooks(book) {
-  const query = encodeURIComponent(`intitle:${book.query} inauthor:${String(book.author).split(/ y | & |,/)[0].trim()}`);
-  const spanish = book.lang === "ES" || /→ES$/.test(book.lang);
-  const url = `https://www.googleapis.com/books/v1/volumes?q=${query}&maxResults=8&printType=books${spanish ? "&langRestrict=es" : ""}`;
-  const data = await fetchJSON(url);
-  const items = data.items || [];
-
-  const ranked = items
-    .map(item => {
-      const info = item.volumeInfo || {};
-      return {
-        info,
-        score: scoreMatch(book, info.title, info.authors || [])
-      };
-    })
-    .sort((a, b) => b.score - a.score);
-
-  const match = ranked.find(item => item.score >= 5);
-  if (!match) return null;
-
-  const info = match.info;
-  const rated = ranked.filter(r => r.score >= 5 && r.info.averageRating)
-    .sort((a, b) => (b.info.ratingsCount || 0) - (a.info.ratingsCount || 0))[0];
-  const images = info.imageLinks || {};
-  const cover = cleanImageURL(
-    images.extraLarge || images.large || images.medium ||
-    images.thumbnail || images.smallThumbnail
-  );
-
+async function searchOpenLibrary(book, title) {
+  const p = new URLSearchParams({title, author: lastName(book), limit: "10", fields: "key,title,author_name,cover_i,number_of_pages_median"});
+  const data = await fetchJSON(`https://openlibrary.org/search.json?${p}`);
+  const hit = (data.docs || []).map(d => ({d, s: scoreMatch(book, d.title, d.author_name || [])}))
+    .filter(x => x.s >= 7 && x.d.cover_i).sort((a, b) => b.s - a.s)[0];
+  if (!hit) return null;
+  return {cover: `https://covers.openlibrary.org/b/id/${hit.d.cover_i}-L.jpg?default=false`, key: hit.d.key};
+}
+async function searchGoogleBooks(book, title, spanish) {
+  const q = encodeURIComponent(`intitle:${title} inauthor:${lastName(book)}`);
+  const data = await fetchJSON(`https://www.googleapis.com/books/v1/volumes?q=${q}&maxResults=10&printType=books${spanish ? "&langRestrict=es" : ""}`);
+  const ranked = (data.items || []).map(it => ({info: it.volumeInfo || {}})).map(x => ({...x, s: scoreMatch(book, x.info.title, x.info.authors || [])}))
+    .filter(x => x.s >= 7).sort((a, b) => b.s - a.s);
+  if (!ranked.length) return null;
+  const withCover = ranked.find(x => x.info.imageLinks);
+  const withDesc = ranked.find(x => x.info.description);
+  const rated = ranked.filter(x => x.info.averageRating).sort((a, b) => (b.info.ratingsCount || 0) - (a.info.ratingsCount || 0))[0];
+  const img = withCover ? withCover.info.imageLinks : {};
   return {
-    cover,
-    description: info.description || "",
-    source: "Google Books",
-    url: info.infoLink || "",
-    published: info.publishedDate || "",
-    avg: rated ? rated.info.averageRating : null,
-    count: rated ? rated.info.ratingsCount : null,
-    gpages: info.pageCount || null
+    cover: cleanImageURL(img.large || img.medium || img.thumbnail || img.smallThumbnail),
+    description: withDesc ? withDesc.info.description : "",
+    avg: rated ? rated.info.averageRating : null, count: rated ? rated.info.ratingsCount : null,
+    gpages: (withDesc || ranked[0]).info.pageCount || null
   };
 }
 
-async function searchOpenLibrary(book) {
-  const params = new URLSearchParams({
-    title: book.query,
-    author: String(book.author).split(/ y | & |,/)[0].trim(),
-    limit: "8",
-    fields: "key,title,author_name,cover_i"
-  });
-
-  const data = await fetchJSON(
-    `https://openlibrary.org/search.json?${params}`
-  );
-
-  const ranked = (data.docs || [])
-    .map(item => ({
-      item,
-      score: scoreMatch(book, item.title, item.author_name || [])
-    }))
-    .sort((a, b) => b.score - a.score);
-
-  const match = ranked.find(item => item.score >= 5);
-  if (!match) return null;
-
-  const item = match.item;
-  let description = "";
-
-  if (item.key && item.key.startsWith("/works/")) {
-    try {
-      const work = await fetchJSON(`https://openlibrary.org${item.key}.json`);
-      const raw = work.description;
-      description = typeof raw === "string" ? raw : raw?.value || "";
-    } catch (e) {}
+const RETRY_MS = 6 * 3600e3; // si no hay portada, se reintenta a las 6 h
+async function getBookMetadata(book, force) {
+  const c = state.metadata[book.id];
+  if (!force && c && (c.cover || c.custom || (c.checkedAt && Date.now() - c.checkedAt < RETRY_MS))) return c;
+  if (!navigator.onLine) return c || null;
+  const titles = [...new Set([book.query, book.title, ...book.alt])];
+  const spanish = isSpanish(book);
+  let cover = "", g = null;
+  // 1) Open Library: buenas portadas y sin límite de consultas
+  for (const t of titles) {
+    try { const ol = await searchOpenLibrary(book, t); if (ol) { cover = ol.cover; break; } } catch (e) {}
   }
-
-  return {
-    cover: item.cover_i
-      ? `https://covers.openlibrary.org/b/id/${item.cover_i}-L.jpg`
-      : "",
-    description,
-    source: "Open Library",
-    url: `https://openlibrary.org${item.key || ""}`
-  };
-}
-
-async function getBookMetadata(book) {
-  const cached = state.metadata[book.id];
-  if (cached && (cached.cover || cached.description)) return cached;
-  if (!navigator.onLine) return null;
-  let google = null, openLibrary = null;
-  try { google = await searchGoogleBooks(book); } catch (e) {}
-  if (!(google?.cover && google?.description)) {
-    try { openLibrary = await searchOpenLibrary(book); } catch (e) {}
+  // 2) Google Books: valoración, sinopsis editorial y portada de respaldo
+  for (const [t, es] of [[book.query, spanish], [book.query, false], ...book.alt.map(x => [x, false])]) {
+    try { g = await searchGoogleBooks(book, t, es); } catch (e) { g = null; }
+    if (g && (g.cover || g.description)) break;
   }
   const result = {
-    cover: google?.cover || openLibrary?.cover || "",
-    description: google?.description || openLibrary?.description || "",
-    source: google?.description ? "Google Books" : openLibrary?.description ? "Open Library" : "",
-    url: google?.url || openLibrary?.url || "",
-    avg: google?.avg || null, count: google?.count || null, gpages: google?.gpages || null
+    ...(c || {}),
+    cover: cover || g?.cover || "",
+    description: g?.description || c?.description || "",
+    source: g?.description ? "Google Books" : c?.source || "",
+    avg: g?.avg ?? c?.avg ?? null, count: g?.count ?? c?.count ?? null, gpages: g?.gpages ?? c?.gpages ?? null,
+    checkedAt: Date.now()
   };
-  // Solo se guarda si hay algo útil: así los fallos de red se reintentan.
-  if (result.cover || result.description) { state.metadata[book.id] = result; save(); }
+  state.metadata[book.id] = result;
+  save();
   return result;
 }
 
-
-
 // ---------- portadas ----------
+function coverFailed(id, img) {
+  img.remove();
+  const m = state.metadata[id];
+  if (m && !m.custom && m.cover && img.getAttribute("src") === m.cover) { m.cover = ""; m.checkedAt = 0; save(); }
+}
 function hue(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
 function coverHTML(book) {
   const h = hue(book.title);
-  const cover = state.metadata[book.id]?.cover;
+  const m = state.metadata[book.id] || {};
+  const cover = m.custom || m.cover;
   return `<div class="cover" style="--c1:hsl(${h} 38% 34%);--c2:hsl(${(h + 35) % 360} 45% 22%)">
     <div class="cover-fallback"><b>${escapeHTML(book.title)}</b><small>${escapeHTML(book.author)}</small></div>
-    ${cover ? `<img src="${escapeHTML(cover)}" alt="" loading="lazy" onerror="this.remove()">` : ""}
+    ${cover ? `<img src="${escapeHTML(cover)}" alt="" loading="lazy" onerror="coverFailed('${book.id}', this)">` : ""}
   </div>`;
 }
 function chipsHTML(book, extra = "") {
@@ -394,7 +351,7 @@ function openBook(id) {
   state.openId = id;
   renderBookSheet(book);
   const m = state.metadata[id];
-  if (!m || (!m.cover && !m.description)) {
+  if (!m || (!m.cover && !m.custom)) {
     getBookMetadata(book).then(() => {
       if (state.openId === id && sheet.open && document.activeElement?.id !== "bookNotes") renderBookSheet(book);
       renderAll();
@@ -462,6 +419,13 @@ function renderBookSheet(book) {
       ${starsHTML(book)}
       <span class="label">TUS NOTAS / IMPRESIONES</span>
       <textarea id="bookNotes" placeholder="¿Qué te ha parecido? ¿Una frase favorita?">${escapeHTML(book.notes)}</textarea>
+      <span class="label">PORTADA</span>
+      <div class="actions">
+        <button class="action-btn secondary" data-act="cover-pick" data-id="${book.id}">📷 Poner la mía</button>
+        ${meta.custom ? `<button class="action-btn ghost" data-act="cover-clear" data-id="${book.id}">Quitar la mía</button>`
+          : `<button class="action-btn ghost" data-act="cover-retry" data-id="${book.id}">🔄 Buscar otra vez</button>`}
+      </div>
+      <p class="source">Puedes usar una captura de tu Kobo o una foto del libro.</p>
       <p class="source">Páginas y tiempo son aproximados${meta.gpages ? ` (edición consultada: ${meta.gpages} págs.)` : ""}. Mira el tiempo real en tu Kobo.</p>
     </div>`);
   bindSheetInputs(book);
@@ -556,8 +520,34 @@ document.addEventListener("click", e => {
     case "skip": state.skip++; renderSuggestion(); break;
     case "close": closeSheet(); toast("Guardado en tus logros 🎁"); break;
     case "undo": closeSheet(); undo(); break;
+    case "cover-pick": pickCover(id); break;
+    case "cover-clear": delete state.metadata[id].custom; save(); renderAll(); renderBookSheet(byId(id)); break;
+    case "cover-retry": toast("Buscando portada… 🔎");
+      getBookMetadata(byId(id), true).then(m => { renderAll(); if (state.openId === id) renderBookSheet(byId(id)); toast(m && m.cover ? "¡Portada encontrada! ✨" : "No la encuentro. Prueba a poner la tuya 📷"); });
+      break;
   }
 });
+
+// ---------- portada propia (se reduce y se guarda en el móvil) ----------
+function pickCover(id) {
+  const input = Object.assign(document.createElement("input"), {type: "file", accept: "image/*"});
+  input.onchange = () => {
+    const file = input.files?.[0]; if (!file) return;
+    const img = new Image();
+    img.onload = () => {
+      const w = 300, h = Math.round(w * 1.5);
+      const cv = Object.assign(document.createElement("canvas"), {width: w, height: h});
+      const ctx = cv.getContext("2d");
+      const s = Math.max(w / img.width, h / img.height);
+      ctx.drawImage(img, (w - img.width * s) / 2, (h - img.height * s) / 2, img.width * s, img.height * s);
+      state.metadata[id] = {...(state.metadata[id] || {}), custom: cv.toDataURL("image/jpeg", .82)};
+      URL.revokeObjectURL(img.src);
+      save(); renderAll(); renderBookSheet(byId(id)); toast("Portada guardada 📚");
+    };
+    img.src = URL.createObjectURL(file);
+  };
+  input.click();
+}
 
 // ---------- toast y confeti ----------
 function toast(msg, withUndo) {
@@ -612,7 +602,7 @@ $("filters").addEventListener("click", e => {
 
 // ---------- copia de seguridad ----------
 $("doExport").addEventListener("click", () => {
-  const data = {app: "Navireads", version: 4, exportedAt: new Date().toISOString(), books: state.books.map(slim)};
+  const data = {app: "Navireads", version: 4, exportedAt: new Date().toISOString(), books: state.books.map(slim), covers: Object.fromEntries(Object.entries(state.metadata).filter(([, m]) => m.custom).map(([k, m]) => [k, m.custom]))};
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type: "application/json"}));
   const a = Object.assign(document.createElement("a"), {href: url, download: `navireads-${new Date().toISOString().slice(0, 10)}.json`});
   a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -630,6 +620,7 @@ $("importFile").addEventListener("change", e => {
         const o = data.books.find(x => x.id === book.id);
         return o ? {...book, status: o.status || "to-read", rating: o.rating || 0, notes: o.notes || "", startedAt: o.startedAt, finishedAt: o.finishedAt} : {...book};
       });
+      if (data.covers) Object.entries(data.covers).forEach(([k, v]) => state.metadata[k] = {...(state.metadata[k] || {}), custom: v});
       save(); renderAll(); toast("¡Tu progreso se ha recuperado! 🎄");
     } catch (err) { toast("No hemos podido importar ese archivo."); }
   };
@@ -654,12 +645,15 @@ $("importFile").addEventListener("change", e => {
 // ---------- arranque ----------
 async function loadMetadataGradually() {
   const todo = [...state.books].sort((a, b) => rank(a) - rank(b))
-    .filter(b => { const m = state.metadata[b.id]; return !m || (!m.cover && !m.description); });
-  for (let i = 0; i < todo.length; i += 3) {
-    if (!navigator.onLine) return;
-    await Promise.all(todo.slice(i, i + 3).map(getBookMetadata));
+    .filter(b => { const m = state.metadata[b.id]; return !m || (!m.cover && !m.custom && !(m.checkedAt && Date.now() - m.checkedAt < RETRY_MS)); });
+  if (loadMetadataGradually.running) return;
+  loadMetadataGradually.running = true;
+  for (const b of todo) {
+    if (!navigator.onLine) break;
+    await getBookMetadata(b);
     renderAll();
   }
+  loadMetadataGradually.running = false;
 }
 window.addEventListener("online", loadMetadataGradually);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) renderAll(); });
