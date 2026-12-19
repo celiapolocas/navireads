@@ -1,0 +1,22 @@
+
+{
+  "id": "./",
+  "name": "Navireads — Un diciembre entre páginas",
+  "short_name": "Navireads",
+  "description": "Tu refugio cozy de lectura navideña.",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f8f3e8",
+  "theme_color": "#173d32",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

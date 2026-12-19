@@ -1,0 +1,137 @@
+
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173d32">
+  <meta name="description" content="Tu pequeño refugio de lectura navideña.">
+  <title>Navireads — un diciembre entre páginas</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="snow" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="Navireads, inicio">
+      <span class="brand-icon">🎄</span>
+      <span>navi<span>reads</span></span>
+    </a>
+    <div class="top-actions">
+      <span class="date-pill">19–31 DIC · 2026</span>
+      <button class="icon-btn" id="exportBtn" title="Exportar progreso" aria-label="Exportar progreso">↗</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">✦ TU RETO DE LECTURA NAVIDEÑO ✦</p>
+        <h1>Un diciembre<br>entre <em>páginas.</em></h1>
+        <p class="hero-sub">Una mantita, algo calentito y una buena historia.<br>Este invierno, tu próxima aventura está entre páginas.</p>
+        <a class="primary-btn" href="#library">Encuentra tu próxima lectura <span>↓</span></a>
+      </div>
+      <div class="hero-art" aria-label="Ilustración navideña">
+        <div class="moon">✦</div>
+        <div class="cabin">🏡</div>
+        <div class="tree tree-one">🎄</div>
+        <div class="tree tree-two">🌲</div>
+        <div class="mug">☕</div>
+        <div class="book-stack">📚</div>
+        <span class="art-caption">slow days · good books</span>
+      </div>
+    </section>
+
+    <section class="progress-panel" aria-label="Tu progreso">
+      <div class="progress-heading">
+        <div>
+          <p class="eyebrow">TU PEQUEÑO GRAN RETO</p>
+          <h2>La cuenta atrás lectora</h2>
+        </div>
+        <div class="progress-number"><strong id="finishedCount">0</strong><span> / 13 libros</span></div>
+      </div>
+      <div class="progress-track"><div id="progressBar" class="progress-fill"></div></div>
+      <div class="milestones">
+        <div class="milestone active">
+          <span class="milestone-icon">🕯️</span>
+          <strong>7 libros</strong><small>¡Reto conseguido!</small>
+        </div>
+        <div class="milestone">
+          <span class="milestone-icon">⭐</span>
+          <strong>9 libros</strong><small>Lectura extraordinaria</small>
+        </div>
+        <div class="milestone">
+          <span class="milestone-icon">🎁</span>
+          <strong>13 libros</strong><small>Navireads legendario</small>
+        </div>
+      </div>
+      <p class="progress-message" id="progressMessage">Cada página cuenta. ¡Vamos poquito a poco! ✨</p>
+    </section>
+
+    <section class="stats-grid" aria-label="Estadísticas">
+      <article class="stat-card"><span>📖</span><strong id="statFinished">0</strong><small>Terminados</small></article>
+      <article class="stat-card"><span>📄</span><strong id="statPages">0</strong><small>Páginas leídas*</small></article>
+      <article class="stat-card"><span>☕</span><strong id="statActive">0</strong><small>En lectura</small></article>
+      <article class="stat-card"><span>🍂</span><strong id="statDnf">0</strong><small>DNF</small></article>
+    </section>
+    <p class="fine-print">*Las páginas se contabilizan al terminar cada libro; son estimaciones según la edición.</p>
+
+    <section class="current-section" id="currentSection">
+      <div class="section-heading">
+        <div><p class="eyebrow">AHORA MISMO</p><h2>Tu lectura calentita</h2></div>
+        <span class="tiny-label">📍 EN PROCESO</span>
+      </div>
+      <div id="currentBook" class="current-empty">
+        <span>🧣</span>
+        <div><strong>Tu sillón de lectura está esperando</strong><p>Elige un libro de la biblioteca para empezar.</p></div>
+        <a href="#library">Ver libros ↓</a>
+      </div>
+    </section>
+
+    <section class="library-section" id="library">
+      <div class="section-heading">
+        <div><p class="eyebrow">LA BIBLIOTECA DE INVIERNO</p><h2>Elige tu próxima historia</h2></div>
+        <span class="book-total" id="bookTotal">31 historias</span>
+      </div>
+      <div class="library-tools">
+        <label class="search-box"><span>⌕</span><input id="searchInput" type="search" placeholder="Buscar título o autor…"></label>
+        <div class="filters" id="filters">
+          <button class="filter active" data-filter="all">Todos</button>
+          <button class="filter" data-filter="to-read">Por leer</button>
+          <button class="filter" data-filter="reading">Leyendo</button>
+          <button class="filter" data-filter="finished">Terminados</button>
+          <button class="filter" data-filter="dnf">DNF</button>
+        </div>
+      </div>
+      <div class="book-grid" id="bookGrid" aria-live="polite"></div>
+    </section>
+
+    <section class="closing-note">
+      <span>❄️</span>
+      <p>Recuerda: esto no es una carrera.<br><strong>El mejor reto es disfrutar de cada historia.</strong></p>
+      <span>🍪</span>
+    </section>
+  </main>
+
+  <footer>
+    <span>Made with ☕ & a little Christmas magic</span>
+    <strong>navireads ✦ 2026</strong>
+  </footer>
+
+  <dialog id="bookDialog">
+    <button class="dialog-close" id="closeDialog" aria-label="Cerrar">×</button>
+    <div id="dialogContent"></div>
+  </dialog>
+
+  <dialog id="celebrationDialog" class="celebration-dialog">
+    <button class="dialog-close" id="closeCelebration" aria-label="Cerrar">×</button>
+    <div id="celebrationContent"></div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
