@@ -1,5 +1,22 @@
 // Navireads v4 — reto navideño de lectura (uso personal, Android)
-const GOAL = 13, MILESTONES = [7, 9, 13];
+const GOAL = 11, MILESTONES = [6, 8, 11];
+const YEAR_GOAL = 24;
+// Libros leídos en 2026 antes del reto (de su app de lectura)
+const READ_2026 = [
+  ["The Invisible Life of Addie LaRue", "V. E. Schwab", "nov", 3.5],
+  ["Sunrise on the Reaping", "Suzanne Collins", "may", 3.5],
+  ["Seismil", "Sabina Urraca", "may", 2.5],
+  ["Metafísica de los tubos", "Amélie Nothomb", "abr", 4],
+  ["Margo's Got Money Troubles", "Rufi Thorpe", "abr", 2.75],
+  ["Comerás flores", "Lucía Solla Sobral", "mar", 2.75],
+  ["Oposición", "Sara Mesa", "mar", 3.5],
+  ["The Silent Patient", "Alex Michaelides", "mar", 3.25],
+  ["Remarkably Bright Creatures", "Shelby Van Pelt", "mar", 4.25],
+  ["His & Hers", "Alice Feeney", "feb", 2.75],
+  ["The Long Game", "Rachel Reid", "ene", 3],
+  ["Heated Rivalry", "Rachel Reid", "ene", 3.5],
+  ["Hamnet", "Maggie O'Farrell", "ene", 3.5]
+];
 const END = new Date(2026, 11, 31, 23, 59, 59);
 const STORAGE_KEY = "navireads-progress-v3";
 const META_KEY = "navireads-metadata-v4";
@@ -180,20 +197,20 @@ function statusLabel(s) { return ({"to-read": "POR LEER", reading: "LEYENDO", fi
 
 // ---------- HOY ----------
 function progressMessage(n) {
-  if (n >= 13) return "¡13 libros! Navireads legendario. 🎁";
-  if (n >= 9) return "¡9 libros! Tu diciembre está siendo extraordinario. ⭐";
-  if (n >= 7) return "¡7 libros! Reto conseguido. 🕯️";
+  if (n >= 11) return "¡11 libros! Navireads legendario. 🎁";
+  if (n >= 8) return "¡8 libros! Tu diciembre está siendo extraordinario. ⭐";
+  if (n >= 6) return "¡6 libros! Reto conseguido. 🕯️";
   if (n >= 4) return "¡Ya llevas un buen montón de páginas! ✨";
   if (n >= 1) return "Primera historia en el bolsillo. ¡Qué gustito! 🍪";
   return "Tu próxima historia te está esperando. ☕";
 }
 function paceMessage(n) {
   const left = Math.max(daysLeft(), 0);
-  if (left <= 0) return n >= 7 ? "Reto cerrado con éxito. ¡A por 2027! ✦" : "Reto cerrado. Cada página ha contado. ✦";
+  if (left <= 0) return n >= 6 ? "Reto cerrado con éxito. ¡A por 2027! ✦" : "Reto cerrado. Cada página ha contado. ✦";
   const next = MILESTONES.find(m => m > n);
   if (!next) return "Has llenado diciembre de historias. Todo lo que venga es regalo.";
   const need = next - n;
-  const label = next === 7 ? "el reto" : next === 9 ? "el ⭐" : "el 🎁";
+  const label = next === 6 ? "el reto" : next === 8 ? "el ⭐" : "el 🎁";
   const every = left / need;
   const rhythm = every >= 1 ? `un libro cada ${every.toFixed(1).replace(".0", "").replace(".", ",")} días` : `${(need / left).toFixed(1).replace(".", ",")} libros al día`;
   return `Para ${label} te faltan ${need} en ${left} ${left === 1 ? "día" : "días"}: ${rhythm}.`;
@@ -212,6 +229,9 @@ function renderHome() {
   $("progressBar").style.width = `${Math.min(100, n / GOAL * 100)}%`;
   $("progressMessage").textContent = progressMessage(n);
   $("progressPace").textContent = paceMessage(n);
+  const y = READ_2026.length + n;
+  $("yearCount").textContent = `${y} / ${YEAR_GOAL}`;
+  $("yearBar").style.width = `${Math.min(100, y / YEAR_GOAL * 100)}%`;
   document.querySelectorAll(".milestone").forEach(el => el.classList.toggle("active", n >= +el.dataset.m));
   const done = finished();
   $("statFinished").textContent = n;
@@ -300,7 +320,7 @@ function renderLibrary() {
 // ---------- LOGROS ----------
 function renderLog() {
   const n = finished().length;
-  const B = [[7, "🕯️", "Reto conseguido"], [9, "⭐", "Extraordinario"], [13, "🎁", "Legendario"]];
+  const B = [[6, "🕯️", "Reto conseguido"], [8, "⭐", "Extraordinario"], [11, "🎁", "Legendario"]];
   $("badges").innerHTML = B.map(([m, e, t]) => `<div class="badge ${n >= m ? "on" : ""}"><span>${e}</span><strong>${m}</strong><small>${t}</small></div>`).join("");
   const item = b => `
     <article class="card history-item" data-open="${b.id}">
@@ -316,7 +336,12 @@ function renderLog() {
   const f = finished().sort(byDate), d = abandoned().sort(byDate);
   $("history").innerHTML =
     (f.length ? `<h3 class="history-title">Terminados (${f.length})</h3>${f.map(item).join("")}` : `<div class="history-empty">Aquí irán apareciendo tus historias terminadas. 🎄</div>`) +
-    (d.length ? `<h3 class="history-title">No eran para este momento (${d.length})</h3>${d.map(item).join("")}` : "");
+    (d.length ? `<h3 class="history-title">No eran para este momento (${d.length})</h3>${d.map(item).join("")}` : "") +
+    `<h3 class="history-title">Antes del reto · 2026 (${READ_2026.length})</h3>
+     <div class="year-list">${READ_2026.map(([t, au, m, r]) => `
+       <div class="year-row"><span class="year-month">${m}</span>
+         <div><strong>${escapeHTML(t)}</strong><small>${escapeHTML(au)}</small></div>
+         <span class="year-rating">★ ${String(r).replace(".", ",")}</span></div>`).join("")}</div>`;
 }
 
 // ---------- ficha (hoja inferior) ----------
@@ -471,9 +496,9 @@ function finishBook(id) {
   confetti(); if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
   const now = finished().length;
   const hit = MILESTONES.find(m => before < m && now >= m);
-  const C = {7: ["🕯️", "¡Reto conseguido!", "Has llegado a los 7 libros. ¡Tu reto Navireads ya es un éxito!"],
-             9: ["⭐", "¡Diciembre extraordinario!", "¡Has llegado a los 9 libros!"],
-             13: ["🎁", "¡Navireads legendario!", "¡13 libros! Has llenado este diciembre de historias."]}[hit];
+  const C = {6: ["🕯️", "¡Reto conseguido!", "Has llegado a los 6 libros. ¡Tu reto Navireads ya es un éxito!"],
+             8: ["⭐", "¡Diciembre extraordinario!", "¡Has llegado a los 8 libros!"],
+             11: ["🎁", "¡Navireads legendario!", "¡11 libros! Has completado tus 24 de 2026."]}[hit];
   state.openId = id;
   openSheet(`
     <div class="sheet-body">
