@@ -305,7 +305,7 @@ function renderLibrary() {
       || (f === "es" && isSpanish(b)) || (f === "en" && b.lang === "EN")
       || (f === "done" && (b.status === "finished" || b.status === "dnf"));
     return okF && normaliseQ(`${b.title} ${b.author} ${b.tags.join(" ")}`).includes(q);
-  }).sort((a, b) => f === "short" ? a.hours - b.hours : rank(a) - rank(b));
+  }).sort((a, b) => (f === "short" || state.sort === "short") ? (a.hours - b.hours || a.pages - b.pages) : rank(a) - rank(b));
   $("bookTotal").textContent = `${list.length} ${list.length === 1 ? "historia" : "historias"}`;
   $("bookGrid").innerHTML = list.length ? list.map(b => `
     <button class="book-card ${b.status}" data-open="${b.id}">
@@ -618,6 +618,16 @@ function renderAll() {
 }
 
 $("searchInput").addEventListener("input", e => { state.query = e.target.value; renderLibrary(); });
+try { state.sort = localStorage.getItem("navireads-sort") || "default"; } catch (e) { state.sort = "default"; }
+document.querySelectorAll("[data-sort]").forEach(b => b.classList.toggle("active", b.dataset.sort === state.sort));
+renderLibrary();
+document.querySelector(".sort-row").addEventListener("click", e => {
+  const btn = e.target.closest("[data-sort]"); if (!btn) return;
+  state.sort = btn.dataset.sort;
+  try { localStorage.setItem("navireads-sort", state.sort); } catch (e) {}
+  document.querySelectorAll("[data-sort]").forEach(b => b.classList.toggle("active", b === btn));
+  renderLibrary();
+});
 $("filters").addEventListener("click", e => {
   const btn = e.target.closest("[data-filter]"); if (!btn) return;
   state.filter = btn.dataset.filter;
